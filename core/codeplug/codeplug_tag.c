@@ -69,9 +69,12 @@ int codeplug_tag_params(uint16_t number, const channel_t *ch, uint8_t *buf, uint
 		return -1;
 	}
 	uint16_t at = codeplug_tag_params_at(&t);
-	int n = len - (int)at;
-	memmove(buf, buf + at, (size_t)(n < (int)cap ? n : (int)cap));
-	return n;
+	if (len < (int)at) {
+		return -1;
+	}
+	size_t n = (size_t)(len - (int)at);
+	memmove(buf, buf + at, n < cap ? n : cap);
+	return (int)n;
 }
 
 bool codeplug_tag_write(uint16_t number, const char *name, const codeplug_tag_t *t, const uint8_t *params, uint16_t len)
