@@ -24,6 +24,10 @@
 #define MAGIC		STORAGE_SLOT_MAGIC
 #define RETRIES		4		// slots tried when a write doesn't read back
 
+#ifndef SETTINGS_RAM_ONLY
+#define SETTINGS_RAM_ONLY 0
+#endif
+
 _Static_assert(SETTINGS_PAGE_BYTES == PAYLOAD_MAX, "a page is a slot's payload");
 _Static_assert(SETTINGS_PAGES <= SETTINGS_PAGES_MAX, "settings_t outgrew its pages");
 _Static_assert(sizeof(settings_t) % 4 == 0, "settings_t has tail padding");
@@ -425,7 +429,7 @@ static bool save_now(void)
 	if (!need) {
 		return true;
 	}
-	if (!have_flash) {
+	if (!have_flash || SETTINGS_RAM_ONLY) {
 		return false;
 	}
 	if (!save(&copy)) {
@@ -472,6 +476,11 @@ static void attach(uint32_t now_ms)
 
 void settings_poll(uint32_t now_ms)
 {
+	// Guarded builds can load settings but keep edits in memory. Skip the
+	// sector scans and retries before a backend that rejects every write.
+	if (SETTINGS_RAM_ONLY) {
+		return;
+	}
 	if (storage_claim_pending() && storage_claim()) {
 		attach(now_ms);
 	}

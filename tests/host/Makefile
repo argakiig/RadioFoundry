@@ -1998,3 +1998,17 @@ run: run-gd32-time-fold
 run-gd32-time-fold: gd32TimeFoldTest
 	./gd32TimeFoldTest
 .PHONY: run-gd32-time-fold
+
+# The block-mapped NAND device (drivers/flash/nand_blocks) on the same simulated NAND: copies in address order, NOR
+# writes, bad and worn blocks, foreign data, a power cut at every operation of a script (torn pages of several kinds)
+NBLK    := $(ROOT)/drivers/flash/nand_blocks/nand_blocks.c
+TESTS   += nandBlocksTest
+
+nandBlocksTest: nandBlocksTest.c $(NBLK) $(ROOT)/drivers/flash/nand_blocks/nand_blocks.h \
+                $(ROOT)/drivers/flash/nand_sectors/nand_sectors.h
+	$(CC) $(CFLAGS) -Wshadow -o $@ nandBlocksTest.c $(NBLK)
+
+run: run-nand-blocks
+run-nand-blocks: nandBlocksTest
+	./nandBlocksTest
+.PHONY: run-nand-blocks
