@@ -67,13 +67,16 @@ FAMILIES = {
     # combination, speaking its own file format (tools/serial_loader.py)
     "serial-iap": {"link": "serial-cable", "needs": (), "web": "c7000-stub", "update_mode": "iap"},	# a vendor IAP
     # loader on the cable, through the RAM stub
+    "anytone-update": {"link": "usb", "needs": (), "web": None, "update_mode": "anytone"},	# the vendor
+    # update mode on the radio's own USB serial port, which writes the image itself
+    # (tools/rfoundry/rfoundry/anytone.py)
     "boot-rom": {"link": "serial-cable", "needs": (), "web": "c7000-stub", "update_mode": None},	# no vendor loader:
     # the SoC's boot ROM serial window on the cable at every power-on, through the RAM stub
 }
 # [flash.stub] stock_console: the debug console a stock firmware answers on the cable, by protocol (the web flasher
 # loads the stub through it before RadioFoundry is installed: site/static/js/flasher/usmart.js)
 STOCK_CONSOLES = ("usmart",)
-CODEC_TOOLS = ("codec_extract", "hrc7000_codec")
+CODEC_TOOLS = ("codec_extract", "hrc7000_codec", "modem_boot")
 # [flash.original_version] read: how the installers read the original firmware's version (rfoundry/origversion.py,
 # site/static/js/flasher/origversion.js)
 ORIGINAL_VERSION_READS = ("dfu-info",)
@@ -202,6 +205,9 @@ BOARD_SCHEMA = {
         # key-<name> ids), for the web flasher's picture; steps stays the instructions
         "bootloader": _req({"keys": _opt(str), "steps": _req(STR_LIST), "id": _opt(str), "sign": _opt(str),
                             "hold": _opt(STR_LIST)}),
+        # the anytone-update family: the model names the radio's update mode answers (byte 02), per [hardware]
+        # variants code, as the vendor's .spi files for that variant carry them (tools/rfoundry/rfoundry/anytone.py)
+        "anytone": _opt({"models": _req(("map", STR_LIST))}),
         # layout: the bootloader's alt 0 interface string, only once read from a radio in its bootloader. The
         # flashers then accept no other device; without it they refuse a layout of only the bootloader's sectors
         # (rfoundry dfu.py normal_mode)
@@ -624,7 +630,7 @@ def default_off_problems(bid, b, built):
 
 def pin_defines(path):
     """{NAME: value} of the pin #defines in a pins.h: an integer (the HR_C7000's port << 4 | pin), or "PB3" for the
-    STM32 form `GPIOB, GPIO_PIN_3`."""
+    STM32 form `GPIOB, GPIO_PIN_3` and the GD32F30x / AT32F43x form `GPIOB, MCU_PIN(3)`."""
     if not os.path.isfile(path):
         return {}
     with open(path, encoding="utf-8") as f:
@@ -638,6 +644,9 @@ def pin_defines(path):
                 for m in re.finditer(r"(?m)^\s*#\s*define\s+(\w+)\s+\(?((?:0[xX][0-9a-fA-F]+|\d+))[uU]?\)?\s*$", text)})
     out.update({m.group(1): "P%s%d" % (m.group(2), int(m.group(3)))
                 for m in re.finditer(r"(?m)^\s*#\s*define\s+(\w+)\s+GPIO([A-K])\s*,\s*GPIO_PIN_(\d+)\s*$", text)})
+    # The GD32F30x / AT32F43x boards' form `GPIOB, MCU_PIN(8)`
+    out.update({m.group(1): "P%s%d" % (m.group(2), int(m.group(3)))
+                for m in re.finditer(r"(?m)^\s*#\s*define\s+(\w+)\s+GPIO([A-K])\s*,\s*MCU_PIN\((\d+)\)\s*$", text)})
     return out
 
 
@@ -1489,6 +1498,11 @@ def rfoundry_view(boards):
             # the backup before the install (origbackup.js), or None
             "original_backup": fl.get("original_backup"),
             "stub": b.stub(),
+            # [hardware] variants: code -> [name, the board whose image it runs or None, why it is blocked or None,
+            # its level, the notice shown before an install]; the anytone-update family's model names per variant code
+            "variants": {v["code"]: [v["name"], v.get("runs", {}).get("board"), v.get("blocked"), v.get("level"),
+                                     v.get("notice")] for v in d["hardware"].get("variants", [])},
+            "anytone_models": {k: list(v) for k, v in fl.get("anytone", {}).get("models", {}).items()},
             "build_options": d.get("build_options", []),		# rfoundry asks with the same words as the site
             # the radio types another open firmware's CPS radio info reports for this radio (board.toml [cps])
             "cps_radio_types": list(d.get("cps", {}).get("radio_types", [])),
