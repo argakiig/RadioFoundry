@@ -292,7 +292,7 @@ clock`; ? = not known yet). No driver reads the clock yet ([radio-features.md](s
 | `SUPPORT_INFO` | ● | ● | ● | ● | ● | ● | ● | ● | ● |
 | `FAULT_TRACE` | ● | ✕ | ● | ● | ✕ | ✕ | ✕ | ○ | ● |
 | `AM_RX` | ● | ✕ | ● | ✕ | ✕ | ✕ | ✕ | ? | ✕ |
-| `BCAST_FM` | ● | ✕ | ● | … | ✕ | ✕ | ✕ | ○ | ✕ |
+| `BCAST_FM` | ● | ✕ | ● | … | ✕ | ✕ | ✕ | ? | ✕ |
 | `APRS` | ● | ● | ● | ● | ● | ● | ● | ○ | ● |
 | `APRS_AFSK` | ● | ● | ● | ● | ● | ● | ● | ○ | ● |
 | `APRS_DMR` | ● | ● | ● | ● | ● | ● | ● | ○ | ● |

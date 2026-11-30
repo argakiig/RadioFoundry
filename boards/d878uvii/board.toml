@@ -27,6 +27,7 @@ variant_check = "The update tool's identify reports D878UV2 (or D6X2UV2, the BTE
 
 [hardware.unconfirmed]
 AM_RX = "Air-band AM hardware has not been verified on either handheld."
+BCAST_FM = "The broadcast FM receiver and audio path have not been verified on either handheld."
 
 [[hardware.variants]]
 code = "GD"

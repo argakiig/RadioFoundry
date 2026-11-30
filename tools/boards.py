@@ -1052,9 +1052,10 @@ def hardware_switches(root=ROOT):
     return {e["switch"]: e["hardware"] for e in feats.values() if e.get("switch") and e.get("hardware")}
 
 
-def hardware_problems(bid, unsupported, unconfirmed, built, hw):
+def hardware_problems(bid, unsupported, unconfirmed, built, hw, no_room=()):
     """A board's hardware switches that read "off by default": each must be built (built: switch -> "y"/"n"), listed in
-    BOARD_UNSUPPORTED or BOARD_NOT_WRITTEN (unsupported: both, with their reasons), or, while the fact is unknown, in
+    BOARD_UNSUPPORTED or BOARD_NOT_WRITTEN (unsupported: both, with their reasons), in MAXIMAL_SKIP (no_room: written,
+    but the radio has no room for it beside its other features; config.mk says why), or, while the fact is unknown, in
     board.toml [hardware] unconfirmed. That one in either list is also off by default is listed_off_problems' check."""
     out = []
     for s, what in sorted(hw.items()):
@@ -1063,12 +1064,12 @@ def hardware_problems(bid, unsupported, unconfirmed, built, hw):
             if on or gone:
                 out.append("boards/%s/board.toml: hardware.unconfirmed %s, but the board %s: drop the entry"
                            % (bid, s, "builds it" if on else "lists it in BOARD_UNSUPPORTED or BOARD_NOT_WRITTEN"))
-        elif not on and not gone:
+        elif not on and not gone and s not in no_room:
             out.append("boards/%s: %s needs %s and is off by default: build it (config.mk CONFIG_%s ?= y) if the "
                        "radio has it and the code is written; BOARD_NOT_WRITTEN += %s  # <what isn't written> if "
-                       "the radio has it but the code isn't; else BOARD_UNSUPPORTED += %s  # <the reason, from the "
-                       "hardware spec>. A fact no source has yet goes in board.toml [hardware] unconfirmed"
-                       % (bid, s, what, s, s, s))
+                       "the radio has it but the code isn't; MAXIMAL_SKIP if it is written but doesn't fit; else "
+                       "BOARD_UNSUPPORTED += %s  # <the reason, from the hardware spec>. A fact no source has yet goes "
+                       "in board.toml [hardware] unconfirmed" % (bid, s, what, s, s, s))
     for s in sorted(set(unconfirmed) - set(hw)):
         out.append("boards/%s/board.toml: hardware.unconfirmed %s is not a hardware switch (tests/hil/features.toml)"
                    % (bid, s))
@@ -1207,7 +1208,9 @@ def check(root=ROOT):
         names = sorted(set(listed) | set(b.default_off) | set(hw))
         if names:
             try:
-                built = {k[len("CONFIG_"):]: v for k, v in make_vars(root, bid, ["CONFIG_" + s for s in names]).items()}
+                mv = make_vars(root, bid, ["CONFIG_" + feature for feature in names] + ["MAXIMAL_SKIP"])
+                no_room = mv.pop("MAXIMAL_SKIP", "").split()
+                built = {k[len("CONFIG_"):]: v for k, v in mv.items()}
             except RegistryError as e:
                 problems.append(str(e))
             else:
@@ -1215,7 +1218,7 @@ def check(root=ROOT):
                 if b.default_off:
                     problems += default_off_problems(bid, b, built)
                 if hw:
-                    problems += hardware_problems(bid, listed, d["hardware"].get("unconfirmed", {}), built, hw)
+                    problems += hardware_problems(bid, listed, d["hardware"].get("unconfirmed", {}), built, hw, no_room)
         for k, p in d["docs"].items():
             if not os.path.isfile(os.path.join(root, p)):
                 bad("docs.%s %s doesn't exist" % (k, p))
@@ -2008,6 +2011,9 @@ def self_test():
     ok(hp("x", {"NAND_STORAGE": "the driver isn't written"}, {}, {"VIBRATE": "y", "NAND_STORAGE": "n"}, hw) == [],
        "hardware switches: one in BOARD_NOT_WRITTEN (check() passes both lists) passes off by default")
 
+    ok(hp("x", {}, {}, {"VIBRATE": "n", "NAND_STORAGE": "n"}, hw, ["VIBRATE", "NAND_STORAGE"]) == [],
+       "hardware switches: MAXIMAL_SKIP allows a feature that does not fit with the others")
+
     # the survey's Port cells (check 5) and the floor, on a fixture survey
     class Stub:
         def __init__(self, bid, model, level="supported"):
@@ -2110,7 +2116,7 @@ def self_test():
                 os.makedirs(os.path.dirname(os.path.join(tmp, p)), exist_ok=True)
                 open(os.path.join(tmp, p), "w").close()
         ok(check(tmp) == [], "the copied registry is consistent: %s" % check(tmp)[:3])
-        one = board_dirs(tmp)[0]
+        one = next(b.id for b in load(tmp).values() if "hold_power" in b.data["flash"].get("stub", {}))
         path = os.path.join(tmp, "boards", one, "board.toml")
         good = open(path, encoding="utf-8").read()
 
@@ -2138,7 +2144,7 @@ def self_test():
         if load(tmp)[one].family["update_mode"]:
             broken(re.sub(r"(?ms)^steps = \[.*?^\]\n", "steps = []\n", good, count=1),
                    "an update mode without the steps into it", "flash.bootloader.steps is empty")
-        two = board_dirs(tmp)[1]
+        two = next(b for b in board_dirs(tmp) if b != one)
         other = _tomllib().load(open(os.path.join(tmp, "boards", two, "board.toml"), "rb"))["order"]
         broken(re.sub(r"(?m)^order = .*$", "order = %d" % other, good), "an order another board has", "also the")
         other = _tomllib().load(open(os.path.join(tmp, "boards", two, "board.toml"), "rb"))["aprs_tocall"]
