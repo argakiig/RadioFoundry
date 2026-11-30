@@ -1013,7 +1013,7 @@ static int cmd_disc(const char *in, const opts_t *o)
 	cpk16 = (uint16_t)lround(g_cpk);
 	g_cpk = cpk16;
 	rx_setup(o);
-	if (!air_softmodem_rx_open(&g_m, &p25_air_mode.profile, (uint32_t)rate, cpk16, sm_out, NULL))
+	if (!air_softmodem_rx_open(&g_m, &p25_air_mode.profile, (uint32_t)rate, cpk16, 0, sm_out, NULL))
 		die("the soft modem takes 8 to 48 kHz", NULL);
 	g_gain0 = g_m.gain;
 	{
