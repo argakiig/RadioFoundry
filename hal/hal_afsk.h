@@ -36,6 +36,9 @@ typedef struct {
 	// Up to max samples received since the last call; 0 when none
 	uint16_t (*rx_read)(int16_t *buf, uint16_t max);
 	void (*rx_stop)(void);
+	// Optional alternative to PCM. Returns AX.25 bytes after the board verifies and removes the FCS.
+	bool (*rx_frame_available)(void);
+	uint16_t (*rx_frame_read)(uint8_t *buf, uint16_t max);
 } hal_afsk_t;
 
 #endif

@@ -2196,6 +2196,63 @@ static void test_rx_board_only(void)
 	CHECK(aprs_rx_listening() && brx.starts == 5);
 	fake_afsk = saved;
 }
+
+static bool frame_module;
+static uint8_t decoded[AX25_FRAME_MAX];
+static uint16_t decoded_len;
+
+static bool b_frame_available(void) { return frame_module; }
+
+static uint16_t b_frame_read(uint8_t *buf, uint16_t max)
+{
+	uint16_t n = decoded_len;
+	CHECK(n <= max);
+	memcpy(buf, decoded, n);
+	decoded_len = 0;
+	return n;
+}
+
+static void test_rx_board_frames(void)
+{
+	hal_afsk_t saved = fake_afsk;
+	fake_afsk = (hal_afsk_t){ .rx_frame_available = b_frame_available, .rx_frame_read = b_frame_read };
+	frame_module = true;
+	CHECK(!aprs_can_receive());	// incomplete HAL cannot start
+	fake_afsk.rx_start = b_rx_start;
+	fake_afsk.rx_stop = b_rx_stop;
+	frame_module = false;
+	memset(&brx, 0, sizeof(brx));
+	reset();
+	chan.rx_hz = chan.tx_hz = APRS_HZ;
+	settings_init();
+	radio_sm_init(&sm, now);
+	aprs_cfg_t c;
+	aprs_get_cfg(&c);
+	CHECK(c.rx_on && aprs_rx_freq() == 0);	// configured before module discovery
+	run(200);
+	CHECK(!aprs_rx_listening() && brx.starts == 0);
+
+	frame_module = true;
+	CHECK(aprs_rx_freq() == APRS_HZ);
+	run(200);
+	CHECK(aprs_rx_listening() && brx.starts == 1);
+	const char *line = "Q1ABC-9>APRS:!4903.50N/07201.75W-Framed";
+	ax25_frame_t f;
+	CHECK(ax25_from_tnc2(line, strlen(line), &f));
+	decoded_len = (uint16_t)ax25_encode(&f, decoded, sizeof(decoded));
+	CHECK(decoded_len > 0);
+	run(200);
+	aprs_station_t st;
+	CHECK(aprs_station_count() == 1 && aprs_station(0, &st) && strcmp(st.call, "Q1ABC-9") == 0);
+
+	int stops = brx.stops;
+	frame_module = false;
+	run(200);
+	CHECK(!aprs_rx_listening());
+	CHECK(brx.stops == stops + 1);
+	CHECK(aprs_rx_freq() == 0);
+	fake_afsk = saved;
+}
 #endif
 
 // ui_svc_aprs_msg_poll: fires UI_EV_APRS_MESSAGE on a new inbound message; does not re-fire for the same message;
@@ -2308,6 +2365,7 @@ int main(void)
 	test_rx_release_on_retune();
 	test_mute();
 	test_rx_board_only();
+	test_rx_board_frames();
 	test_station_lookup();
 	test_station_range();
 #endif

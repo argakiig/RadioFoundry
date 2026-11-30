@@ -260,18 +260,16 @@ bool aprs_to_codeplug(void)
 
 // Who we are: the debug link's test call, the settings' radio name, the codeplug's callsign; its first word, upper
 // case, without an SSID (ours comes from the configuration). Reads storage: outside the lock
-void aprs_ax25_identity(void)
+void aprs_ax25_identity_from(const settings_t *st)
 {
 	char name[CODEPLUG_NAME_LEN + 1];
-	settings_t st;
 	codeplug_aprs_t cp;
-	settings_read(&st);
 	bool have_cp = codeplug_aprs(1, &cp);
 	LOCK();
 	memcpy(name, aprs_s.test_call, sizeof(aprs_s.test_call));
 	UNLOCK();
 	if (name[0] == '\0') {
-		memcpy(name, st.radio_name, SETTINGS_NAME_LEN);
+		memcpy(name, st->radio_name, SETTINGS_NAME_LEN);
 		name[SETTINGS_NAME_LEN] = '\0';
 	}
 	if (name[0] == '\0') {
@@ -310,8 +308,15 @@ void aprs_ax25_identity(void)
 	}
 	aprs_s.cp_serial = codeplug_serial();
 	if (have_cp) {
-		take_codeplug(&st, &cp);
+		take_codeplug(st, &cp);
 	}
+}
+
+void aprs_ax25_identity(void)
+{
+	settings_t st;
+	settings_read(&st);
+	aprs_ax25_identity_from(&st);
 }
 
 // --- Small helpers (lock held) ---
@@ -612,6 +617,8 @@ void aprs_ax25_service(void)
 		aprs_changed();
 		return;
 	}
+	// Blocked (no call, no frequency ...): the next try waits; the message's end above doesn't, or a message whose
+	// last ack wait ran out while blocked stays pending for good
 	if (aprs_s.block != APRS_OK) {
 		return;
 	}
@@ -911,6 +918,13 @@ static bool rx_by_board(void)
 	return h != NULL && h->rx_start != NULL && h->rx_read != NULL;
 }
 
+static bool rx_by_frames(void)
+{
+	const hal_afsk_t *h = board.afsk;
+	return h != NULL && h->rx_start != NULL && h->rx_frame_available != NULL &&
+	       h->rx_frame_read != NULL;
+}
+
 static bool rx_by_stream(void)
 {
 	return board.audio != NULL && board.audio_tap != NULL && (board.audio_tap->caps & AUDIO_TAP_FM_RX) != 0;
@@ -928,7 +942,7 @@ void aprs_rx_release(void)
 	if (!aprs_s.rx_running) {
 		return;
 	}
-	if (rx_by_board()) {
+	if (rx_by_board() || rx_by_frames()) {
 		if (board.afsk->rx_stop != NULL) {
 			board.afsk->rx_stop();
 		}
@@ -940,7 +954,11 @@ void aprs_rx_release(void)
 
 uint32_t aprs_rx_freq(void)
 {
-	return aprs_s.cfg.rx_on && aprs_can_receive() ? aprs_cfg_freq(&aprs_s.cfg) : 0u;
+	if (!aprs_s.cfg.rx_on) {
+		return 0u;
+	}
+	bool available = rx_by_frames() ? board.afsk->rx_frame_available() : aprs_can_receive();
+	return available ? aprs_cfg_freq(&aprs_s.cfg) : 0u;
 }
 
 uint32_t aprs_mute_hz(void)
@@ -953,8 +971,22 @@ void aprs_ax25_rx_service(const aprs_radio_t *r, uint32_t now_ms)
 {
 	const hal_afsk_t *h = board.afsk;
 	bool own = rx_by_board();
-	bool want = aprs_s.cfg.rx_on && r->fm_rx && r->rx_hz != 0 && r->rx_hz == aprs_cfg_freq(&aprs_s.cfg) &&
-		    (own || rx_by_stream());
+	bool tuned = aprs_s.cfg.rx_on && r->fm_rx && r->rx_hz != 0 && r->rx_hz == aprs_cfg_freq(&aprs_s.cfg);
+	if (rx_by_frames()) {
+		bool want_frames = tuned && h->rx_frame_available();
+		if (want_frames && !aprs_s.rx_running)
+			aprs_s.rx_running = h->rx_start();
+		if (!want_frames) {
+			aprs_rx_release();
+		} else if (aprs_s.rx_running) {
+			uint8_t *buf = (uint8_t *)aprs_s.rxbuf;
+			uint16_t n = h->rx_frame_read(buf, sizeof(aprs_s.rxbuf));
+			if (n)
+				aprs_rx_frame(buf, n, now_ms);
+		}
+		return;
+	}
+	bool want = tuned && (own || rx_by_stream());
 	// The wait only after a refusal: an old rx_retry_ms compared 24.8 days later would read as in the future
 	if (want && !aprs_s.rx_running && (!aprs_s.rx_retry_wait || (int32_t)(now_ms - aprs_s.rx_retry_ms) >= 0)) {
 		aprs_s.rx_peak = 0;
@@ -988,7 +1020,8 @@ void aprs_ax25_rx_service(const aprs_radio_t *r, uint32_t now_ms)
 bool aprs_can_receive(void)
 {
 #if CONFIG_APRS_RX
-	return rx_by_board() || rx_by_stream();
+	// The framed HAL can detect its module after settings have loaded.
+	return rx_by_frames() || rx_by_board() || rx_by_stream();
 #else
 	return false;
 #endif

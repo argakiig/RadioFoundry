@@ -82,7 +82,7 @@ typedef struct {
 	uint16_t rx_peak;
 	uint32_t rx_start_fails, rx_retry_ms;	// starts the board refused; the next try (RX_RETRY_MS later)
 	bool rx_retry_wait;			// the last start was refused: wait for rx_retry_ms
-	int16_t rxbuf[160];
+	int16_t rxbuf[(AX25_FRAME_MAX + 1) / 2];
 	char gate[AX25_TNC2_MAX + 20];
 #endif
 #endif
@@ -115,6 +115,8 @@ void aprs_cfg_store_defaults(settings_t *s);
 void aprs_ax25_init(uint32_t now_ms);
 // Who we are, from the settings and the codeplug (reads storage: outside the lock)
 void aprs_ax25_identity(void);
+// The same from settings the caller has read: reload_cfg passes its copy, so the radio task's stack holds one settings_t
+void aprs_ax25_identity_from(const settings_t *st);
 // Every tick, outside the lock: the identity again when the codeplug changed, and now and then
 void aprs_ax25_poll(uint32_t now_ms);
 // Every tick, lock held, before the beacon triggers: the host's rate limit, old station positions, what blocks RF
@@ -135,6 +137,7 @@ void aprs_ax25_rx_service(const aprs_radio_t *r, uint32_t now_ms);
 #else
 static inline void aprs_ax25_init(uint32_t now_ms) { (void)now_ms; }
 static inline void aprs_ax25_identity(void) {}
+static inline void aprs_ax25_identity_from(const settings_t *st) { (void)st; }
 static inline void aprs_ax25_poll(uint32_t now_ms) { (void)now_ms; }
 static inline void aprs_ax25_tick(uint32_t now_ms) { (void)now_ms; }
 static inline bool aprs_ax25_beacon(const position_fix_t *f, bool rf) { (void)f; (void)rf; return false; }

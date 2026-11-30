@@ -248,7 +248,7 @@ uint8_t aprs_tx_power(uint8_t current);
 // A transmission is waiting (the radio core then checks it can start)
 bool aprs_rf_pending(void);
 // The radio can receive APRS: a build with CONFIG_APRS_RX on a board with an AFSK receive path (board.afsk->rx_*) or
-// FM receive audio on its PCM stream (AUDIO_TAP_FM_RX)
+// FM receive audio on its PCM stream (AUDIO_TAP_FM_RX). A framed AFSK path can detect its module later.
 bool aprs_can_receive(void);
 // The receive path is running (the receiver must stay awake: no battery saving)
 bool aprs_rx_listening(void);

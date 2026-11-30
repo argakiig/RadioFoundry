@@ -38,6 +38,16 @@ typedef struct {
 // CRC-16 of HDLC / AX.25 (ISO 3309, X.25: reflected 0x1021, init 0xFFFF, final complement). Appended low byte first
 uint16_t ax25_fcs(const uint8_t *p, size_t n);
 
+// Advance the uncomplemented AX.25 FCS register by one byte.
+static inline uint16_t ax25_fcs_update(uint16_t crc, uint8_t byte)
+{
+	crc ^= byte;
+	for (unsigned bit = 0; bit < 8; bit++) {
+		crc = (uint16_t)((crc >> 1) ^ ((crc & 1u) ? 0x8408u : 0));
+	}
+	return crc;
+}
+
 // "Q0TST-7" -> address. Accepts 1..6 letters / digits (lower case is folded), an optional -0..-15. False otherwise
 bool ax25_addr_parse(const char *s, size_t n, ax25_addr_t *a);
 // "Q0TST-7" ("Q0TST" for SSID 0), with a '*' when star and the H bit is set. Returns the length written
