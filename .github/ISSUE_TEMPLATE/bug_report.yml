@@ -22,6 +22,7 @@ body:
         - TYT MD-380 / MD-390 / Retevis RT3
         - TYT MD-UV380 / MD-UV390 / Retevis RT3S / MD-UV390 Plus 10 W
         - TYT MD-9600 / Retevis RT90
+        - AnyTone AT-D878UVII Plus / AT-D878UVII / AT-D878UVII Plus / BTECH DMR-6X2 PRO
         - Retevis RT10
         # end generated
         - Not radio-specific (tools, web site, docs)

@@ -1,0 +1,83 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 The RadioFoundry Authors
+# The AnyTone AT-D878UVII (Plus) registry entry (tools/boards.py, docs/dev/adding-a-radio.md).
+# One handheld target for the GD32F303, SCT3258 and AT1846S hardware.
+
+id = "d878uvii"
+name = "AnyTone AT-D878UVII Plus"
+maker = "AnyTone"
+model = "AT-D878UVII"
+# Both tested variants use the same build and factory USB ID.
+also = ["AnyTone AT-D878UVII", "AnyTone AT-D878UVII Plus", "BTECH DMR-6X2 PRO"]
+kind = "handheld"
+order = 10
+# the sixth character of the APRS tocall (docs/spec/aprs.md 4.2): one per radio, never reused
+aprs_tocall = "E"
+
+[hardware]
+cpu = "GD32F303"
+bands = "136-174 / 400-480 MHz"
+power = "up to 6 W"
+display = "1.77\" color, 160 × 128"
+gallery = "160x128"
+clock = { rtc = "unknown", note = "the GD32F303 RTC; whether a crystal and a backup supply are fitted is not known" }
+# The factory updater identifies the model from its eight-byte model string.
+variant_pattern = '(D878UV2|D6X2UV2)'
+variant_check = "The update tool's identify reports D878UV2 (or D6X2UV2, the BTECH rebrand); both run this same GD32F303 build."
+
+[hardware.unconfirmed]
+AM_RX = "Air-band AM hardware has not been verified on either handheld."
+
+[[hardware.variants]]
+code = "GD"
+name = "GD32F303"
+level = "bring-up"
+notice = "Bench firmware with transmit disabled. Keep the matching manufacturer package for recovery."
+runs = { board = "d878uvii" }
+
+[docs]
+hardware = "docs/spec/hardware-d878uvii.md"
+bringup = "docs/testing/d878uvii-bringup.md"
+
+[status]
+level = "bring-up"
+summary = "The AnyTone and BTECH variants share the GD32F303, SCT3258 and AT1846S. Hardware evidence from the earlier bench build covers USB, the keypad, receive and staged NAND storage."
+release = "testing"
+
+# The vendor bootloader (0x08000000..0x08003FFF) is never written; the image goes to 0x08004000 through the
+# factory update mode (PTT + PF3 at power-on)
+[flash]
+family = "anytone-update"
+keep_codec = false
+stock_versions = ["4.00", "1.21a"]
+backup = { stock = "none", rfoundry = "none", spi_size = 0 }
+
+[[flash.protect]]
+mem = "progmem"
+start = 0x0
+end = 0x4000
+what = "the vendor bootloader and its update mode (section 4)"
+
+[flash.anytone]
+models = { GD = ["D878UV2", "D6X2UV2"] }
+
+[flash.bootloader]
+steps = [
+	"Turn the radio off and connect the USB programming cable.",
+	"Hold PTT and PF3 (the top side key) and turn the radio on, still holding the keys.",
+	"Release the keys when the update mode starts (the red LED blinks, the screen stays off).",
+]
+
+[frame]
+shape = "handheld"
+body = "#1d1e21"
+accent = "#d0a020"
+lens = [20, 20]
+
+# The DMR baseband's boot block, merged from the user's stock file into the modem boot slot
+[codec]
+tool = "modem_boot"
+profile = "d878uvii-boot"
+sources = ["AnyTone AT-D878UVII stock firmware (.CDD)", "BTECH DMR-6X2 PRO stock firmware (.CDD)"]
+
+[hil.limits]

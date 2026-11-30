@@ -1,0 +1,13 @@
+{
+  "format": 1,
+  "kind": "seed",
+  "board": "d878uvii",
+  "source": "docs/spec/hardware-d878uvii.md",
+  "date": "2026-11-30T00:00:00Z",
+  "features": {
+    "usb": {"result": "pass", "note": "Both handhelds enumerated in factory and RadioFoundry mode on the earlier bench builds."},
+    "debuglink": {"result": "pass", "note": "Both radios returned live image guard readback and diagnostics over USB."},
+    "nand_storage": {"result": "pass", "note": "The earlier UID-bound build passed extended ID database write, lookup and restore on both units."},
+    "settings_store": {"result": "pass", "note": "A brightness edit survived a cold restart on each earlier UID-bound bench image."}
+  }
+}
