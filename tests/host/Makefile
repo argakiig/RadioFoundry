@@ -1987,3 +1987,14 @@ run: run-hrc-pcm
 run-hrc-pcm: hrc7000PcmTest
 	./hrc7000PcmTest
 .PHONY: run-hrc-pcm
+
+# The GD32F30x clocks' fold (platform/gd32f30x/time_fold.h): 32-bit running counts against a 64-bit reference
+TESTS   += gd32TimeFoldTest
+
+gd32TimeFoldTest: gd32TimeFoldTest.c $(ROOT)/platform/gd32f30x/time_fold.h
+	$(CC) $(CFLAGS) -Wshadow -o $@ gd32TimeFoldTest.c
+
+run: run-gd32-time-fold
+run-gd32-time-fold: gd32TimeFoldTest
+	./gd32TimeFoldTest
+.PHONY: run-gd32-time-fold
