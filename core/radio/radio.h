@@ -232,6 +232,7 @@ typedef struct {
 	radio_dmr_call_t last;
 	uint32_t last_ms;	// hal_millis() of its last burst, 0 = none yet
 	uint32_t underruns;	// TX voice frames sent as silence (diagnostics)
+	bool tx_released;	// a DMR transmission whose PTT is up, running on to its superframe boundary
 } radio_dmr_view_t;
 #endif
 
@@ -457,6 +458,7 @@ typedef struct {
 
 #define RADIO_LED_GREEN		0x01u	// radio_view_t.leds
 #define RADIO_LED_RED		0x02u
+#define RADIO_LED_BLUE		0x04u	// CAP_LED_RGB
 
 typedef struct {
 	radio_state_t state;

@@ -172,6 +172,8 @@ static void step_update(radio_sm_t *sm)
 	sm->view.vfo_step_auto = sm->vfo_step_set == 0;
 }
 
+#define MODEM_VOICE_TX_AHEAD	2	// bursts queued ahead of the air (dmr_call_config_t.tx_ahead)
+
 static void changed(radio_sm_t *sm)
 {
 	step_update(sm);	// every change that can move the width comes here
@@ -742,28 +744,35 @@ static bool channel_read(uint16_t number, channel_t *ch)
 
 // Speaker and LEDs follow the state; only changes go to the board
 // FM: the board's speaker path follows the squelch (or the monitor). DMR voice goes out as PCM from the vocoder
-// (core/dmr/ambe routes the speaker itself); the green LED shows a call being played
+// (core/dmr/ambe routes the speaker itself), except with a modem that plays the voice itself (CAP_MODEM_VOICE): its
+// voice reaches the speaker through the board's path, open while a call is played. The green LED shows a call played
 static void outputs(radio_sm_t *sm)
 {
 	bool tx = sm->view.state == RS_TX;
 	bool fm = sm->view.ch.mode == RADIO_MODE_FM && !sm->hotspot && !parked(&sm->view.ch);
 	bool open = !tx && fm && (sm->view.monitor || sm->view.state == RS_RX || (sm->view.state == RS_TX_DENIED && sm->deny_rx));
 	bool green = open;
+	bool digital_rx = false;
 #if CONFIG_P25
 	if (sm->view.ch.mode == RADIO_MODE_P25 && !tx && sm->view.state == RS_RX &&
 	    (sm->view.p25.flags & RADIO_P25_PLAYED) != 0) {
 		green = true;
+		digital_rx = true;
 	}
 #endif
 #if CONFIG_NXDN
 	if (sm->view.ch.mode == RADIO_MODE_NXDN && !tx && sm->view.state == RS_RX &&
 	    (sm->view.nxdn.flags & RADIO_NXDN_PLAYED) != 0) {
 		green = true;
+		digital_rx = true;
+		open = radio_nxdn_modem_voice();	// the modem's voice reaches the speaker through the board's path
 	}
 #endif
 #if CONFIG_DMR
 	if (!fm && !tx && sm->view.state == RS_RX && sm->view.dmr.state == RDMR_RX) {
 		green = true;
+		digital_rx = true;
+		open = !sm->hotspot && board_modem_voice();
 	}
 	if ((sm->hotspot || sm->sfr_rpt) && board.dmr != NULL && board.dmr->is_transmitting()) {
 		tx = true;
@@ -837,6 +846,14 @@ static void outputs(radio_sm_t *sm)
 		green = false;	// a broadcast station playing isn't a call: the LED stays dark (after dual watch's use above)
 	}
 	led_signals(sm, &red, &green);
+	bool blue = false;
+	if ((board.caps & CAP_LED_RGB) != 0) {
+		blue = digital_rx && green && !red;	// cyan
+		if (sm->blue_out != (int8_t)blue) {
+			sm->blue_out = (int8_t)blue;
+			board.power->led(LED_BLUE, blue);
+		}
+	}
 	if (sm->green_out != (int8_t)green) {
 		sm->green_out = (int8_t)green;
 		board.power->led(LED_GREEN, green);
@@ -845,7 +862,7 @@ static void outputs(radio_sm_t *sm)
 		sm->red_out = (int8_t)red;
 		board.power->led(LED_RED, red);
 	}
-	sm->view.leds = (uint8_t)((green ? RADIO_LED_GREEN : 0u) | (red ? RADIO_LED_RED : 0u));
+	sm->view.leds = (uint8_t)((green ? RADIO_LED_GREEN : 0u) | (red ? RADIO_LED_RED : 0u) | (blue ? RADIO_LED_BLUE : 0u));
 }
 
 static void end_reception(radio_sm_t *sm, uint32_t now_ms)
@@ -1919,6 +1936,8 @@ static void dmr_configure(radio_sm_t *sm)
 		cfg.permit_hold_ms = PERMIT_HOLD_MIN_MS;
 		cfg.permit_busy = permit_busy;
 	}
+	if (board_modem_voice())
+		cfg.tx_ahead = MODEM_VOICE_TX_AHEAD;
 #if CONFIG_DMR_TRUNK
 	// A trunked system: both slots on the control channel; on a payload channel the engine chose the call, so it
 	// plays whatever its talkgroup, and PTT talks to it
@@ -2158,6 +2177,29 @@ static bool sfr_rpt_begin(radio_sm_t *sm)
 }
 #endif
 
+// A modem with its own voice (CAP_MODEM_VOICE): the stack still paces the call's bursts, but nothing it gives the
+// modem is voiced and nothing it hears is played. The modem keys its vocoder and speaker path itself
+static bool modem_voice_next(uint8_t ambe72[DMR_AMBE_FRAME_BYTES], void *ctx)
+{
+	(void)ctx;
+	memset(ambe72, 0, DMR_AMBE_FRAME_BYTES);
+	return true;
+}
+
+static void modem_voice_frame(const uint8_t ambe72[DMR_AMBE_FRAME_BYTES], void *ctx)
+{
+	(void)ambe72;
+	(void)ctx;
+}
+
+static void modem_voice_lost(void *ctx)
+{
+	(void)ctx;
+}
+
+static const dmr_voice_source_t modem_voice_source = { .next = modem_voice_next };
+static const dmr_voice_sink_t modem_voice_sink = { .frame = modem_voice_frame, .lost = modem_voice_lost };
+
 // On a DMR channel, after set_mode(DMR) and rx(): configure, and start the stack if it isn't running
 static void dmr_begin(radio_sm_t *sm)
 {
@@ -2383,6 +2425,7 @@ static void dmr_publish(radio_sm_t *sm, uint32_t now_ms)
 		d->last_ms = cv->last_heard_ms;
 	}
 	d->underruns = cv->tx_underruns;
+	d->tx_released = cv->tx_released;
 	changed(sm);
 }
 
@@ -8530,6 +8573,7 @@ void radio_sm_init(radio_sm_t *sm, uint32_t now_ms)
 	sm->rx_open_out = -1;
 	sm->sql_floor = INT16_MAX;	// not known yet: no voice peak hold before an idle poll measured it
 	sm->green_out = -1;
+	sm->blue_out = -1;
 #if CONFIG_BCAST_FM
 	sm->bcast_audio_out = -1;
 	sm->bcast_volume_out = -1;
@@ -8595,11 +8639,18 @@ void radio_sm_init(radio_sm_t *sm, uint32_t now_ms)
 	board.radio->set_mode(RADIO_MODE_FM);
 
 #if CONFIG_DMR
-	sm->codec = board.vocoder != NULL && board.vocoder->present != NULL && board.vocoder->present();
+	bool modem_voice = board_modem_voice();
+	sm->codec = modem_voice ? board.modem_codec == NULL || board.modem_codec() != NULL :
+			board.vocoder != NULL && board.vocoder->present != NULL && board.vocoder->present();
 	sm->view.dmr.codec = sm->codec;
 	dmr_call_init(board.dmr);	// board.dmr NULL: DMR channels receive nothing and refuse PTT
+	dmrDataSetClearedBitsRepair(board.dmr != NULL && board.dmr->clears_crc9);
 	ambeVoiceInit(pcm_audio(), board.vocoder);
-	dmr_call_set_voice(ambeVoiceSink(), ambeVoiceSource());
+	if (modem_voice) {
+		dmr_call_set_voice(&modem_voice_sink, &modem_voice_source);
+	} else {
+		dmr_call_set_voice(ambeVoiceSink(), ambeVoiceSource());
+	}
 #if CONFIG_BEEP
 	ambeVoiceSetMixer(beep_mix);	// beeps while the voice stream owns the PCM audio
 	ambeVoiceSetMicGate(dmr_mic_gate);	// ... and kept off the air: the mic hears the speaker

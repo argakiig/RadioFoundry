@@ -7,6 +7,7 @@
 #include <string.h>
 #include "radio/radio.h"
 #include "radio/radio_sm.h"
+#include "board.h"
 #include "radio/radio_trunk.h"
 #include "hal_time.h"
 #include "config.h"
@@ -45,10 +46,14 @@
 
 // Task layout (see core/app/app.c for the whole picture)
 #define RADIO_TASK_PRIORITY	4
+// A board whose deepest radio task chain needs more (tools/stack_check.py) passes its own RADIO_TASK_STACK
+#ifndef RADIO_TASK_STACK
 #if CONFIG_DMR
 #define RADIO_TASK_STACK	776	// words: the DMR call stack and the AMBE FEC run here (the deepest maximal build: 2744 B + margin)
 #else
-#define RADIO_TASK_STACK	512	// words
+#define RADIO_TASK_STACK	592	// words: a scan or dual watch step that reads a channel from the codeplug (the deepest
+				// board without DMR: 1960 B + margin)
+#endif
 #endif
 #define RADIO_QUEUE_LEN		16
 
@@ -392,6 +397,7 @@ void radio_core_start(void)
 	radio_sm_init(&sm, hal_millis());
 #if CONFIG_DMR
 	dmr_call_set_wake(wake);
+	dmr_call_set_wake_listen(board.radio->dmr_wake_listen);
 #endif
 #if CONFIG_DMR_TRUNK
 	radio_sm_t3_brief(&sm);

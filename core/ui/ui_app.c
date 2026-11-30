@@ -2504,16 +2504,30 @@ __attribute__((noinline)) static void knob_tick(const radio_view_t *v)
 }
 #endif
 
-bool ui_app_tick(const radio_view_t *v, uint32_t now_ms)
+// In a frame of its own: the APRS view is a large struct, and inlined it would sit under every event handler
+__attribute__((noinline)) static uint8_t aprs_unread(void)
 {
-	static uint32_t serial_seen;
-	static uint8_t battery_seen;
+	aprs_view_t av;
+	return ui_svc_aprs_view(&av) ? av.unread : 0;
+}
+
+void ui_app_set_view(const radio_view_t *v)
+{
 #if CONFIG_DUAL_WATCH
 	radio_view = v;
 	view = ui_dual_view(v);	// in dual watch, the selected channel's settings wherever the receiver is
 #else
 	view = v;
 #endif
+}
+
+// noinline: LTO inlines it into ui_task or not by how the build's partitions fall, and inlined, its frame (the
+// events' banner text and buffers) sits under every key path as well
+__attribute__((noinline)) bool ui_app_tick(const radio_view_t *v, uint32_t now_ms)
+{
+	static uint32_t serial_seen;
+	static uint8_t battery_seen;
+	ui_app_set_view(v);
 	now = now_ms;
 	ui_st.now_ms = now_ms;
 #if CONFIG_VOLUME_BAR
@@ -2664,9 +2678,7 @@ bool ui_app_tick(const radio_view_t *v, uint32_t now_ms)
 	if (ui_st.entry && (now - entry_last >= ENTRY_TIMEOUT_MS || !view->vfo))
 		entry_cancel();
 	uint16_t unread = ui_svc_msg_unread();
-	aprs_view_t aprs_view;
-	if (ui_svc_aprs_view(&aprs_view))
-		unread += aprs_view.unread;
+	unread += aprs_unread();
 	if (unread != ui_st.unread) {
 		ui_st.unread = unread;
 		dirty = true;
