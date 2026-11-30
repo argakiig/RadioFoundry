@@ -2012,3 +2012,14 @@ run: run-nand-blocks
 run-nand-blocks: nandBlocksTest
 	./nandBlocksTest
 .PHONY: run-nand-blocks
+
+# The SCT baseband driver (drivers/modem/sct): packets, both chips' boot and voice set-up, the DMR engine on a fake chip
+TESTS   += sctTest
+SCT := $(ROOT)/drivers/modem/sct/sct_pkt.c $(ROOT)/drivers/modem/sct/sct_host.c $(ROOT)/drivers/modem/sct/sct_dmr.c
+sctTest: sctTest.c $(SCT) $(wildcard $(ROOT)/drivers/modem/sct/*.h) $(ROOT)/hal/hal_dmr_modem.h
+	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow -o $@ sctTest.c $(SCT)
+
+run: run-sct
+run-sct: sctTest
+	./sctTest
+.PHONY: run-sct

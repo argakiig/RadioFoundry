@@ -7,6 +7,7 @@
 
 #include <stdint.h>
 #include <stdbool.h>
+#include "hal_traits.h"
 
 // RADIO_MODE_P25 and RADIO_MODE_NXDN are a channel's modes only (the radio core runs them with the board in
 // RADIO_MODE_DMR, its modem chip's digital mode, docs/spec/p25.md 7, docs/spec/nxdn.md 6): set_mode never gets them
@@ -46,6 +47,11 @@ typedef struct {
 	// 30 ms after our terminator, in our own timeslot, and a receive set-up then misses it. The modem glue implements
 	// it (hrc_dmr_tx_end, stm32_hrc_dmr_tx_end). False: nothing done, the core calls tx_off(). NULL = always tx_off()
 	bool (*dmr_tx_end)(void);
+	// Optional (DMR): for a board whose tx() leaves the receiver deaf between bursts (RF chips held on the transmit
+	// frequency). true: a repeater wake-up burst has gone, receive on the last rx() settings for the answer; false: back
+	// to the transmit set-up of the last tx(), for the next burst. NULL: the modem switches between bursts by itself.
+	// Called only where board.mk says BOARD_PACKET_MODEM := y (hal_traits.h)
+	void (*dmr_wake_listen)(bool listen);
 	void (*status)(radio_status_t *st);
 	// Speaker path (amp and mute) for received audio
 	void (*audio)(bool on);

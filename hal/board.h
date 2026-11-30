@@ -27,6 +27,7 @@
 #include "hal_baseband.h"
 #include "hal_rx2.h"
 #include "hal_hwopt.h"
+#include "hal_traits.h"
 
 typedef struct {
 	uint32_t lo_hz;
@@ -52,6 +53,13 @@ enum {
 	// talk permit then plays before the first burst: DMR voice keys after a short hold in which the radio still
 	// receives and the tone sounds (dmr_call_config_t.permit_hold_ms)
 	CAP_BEEP_NOT_ON_AIR = 1u << 8,
+	// The DMR modem encodes and plays the voice itself (a baseband with its own vocoder and codec path): voice bits
+	// never reach the MCU, so DMR voice needs no board.vocoder, and what works on the voice bits (privacy, recording,
+	// a hotspot's voice) has nothing to work on. The modem still takes and reports bursts in their slots. Needs
+	// BOARD_PACKET_MODEM := y in board.mk too (hal_traits.h; the core tests board_modem_voice())
+	CAP_MODEM_VOICE	= 1u << 9,
+	// The status LED mixes red, green and blue. The core uses LED_BLUE with LED_GREEN for digital reception.
+	CAP_LED_RGB	= 1u << 10,
 };
 
 // What a hardware identity line names (board_t.hw_line; docs/spec/support-info.md 2)
@@ -113,6 +121,13 @@ typedef struct {
 	const hal_dmr_modem_t *dmr;	// NULL on FM-only radios
 	const hal_audio_t *audio;
 	const hal_vocoder_t *vocoder;
+	// Optional, a board whose modem plays the voice (CAP_MODEM_VOICE, no vocoder): the modem's voice code the board
+	// keeps in flash, checked. Its profile id (VERSION's codec=, docs/spec/debuglink.md 3.1) when the check passes,
+	// NULL when it fails (erased, damaged); then DMR voice can't run. NULL hook: the modem holds its own
+	const char *(*modem_codec)(void);
+	// True while something the boot screen should cover is still starting (a baseband booting); the UI holds the
+	// splash until it is false, so it must end by itself. NULL: the splash has its fixed time only
+	bool (*boot_busy)(void);
 	const hal_stream_t *host_port;	// the link to a host computer (MMDVM hotspot, CPS); NULL if none
 	// Optional: line i of a board diagnostics page (raw readings for bench checks); false past the last line
 	bool (*diag_line)(uint8_t i, char *buf, uint8_t len);
@@ -172,6 +187,24 @@ typedef struct {
 } board_t;
 
 extern const board_t board;
+
+// The DMR modem plays the voice itself (CAP_MODEM_VOICE): constant false in a build without a packet modem
+// (hal_traits.h), so none of that path is built
+static inline bool board_modem_voice(void)
+{
+	return RFOUNDRY_PACKET_MODEM && (board.caps & CAP_MODEM_VOICE) != 0;
+}
+
+// VERSION's codec= (docs/spec/debuglink.md 3.1): the vocoder's check, or where the modem plays the voice the board's
+// check of the modem's code (board_t.modem_codec, set in DMR builds only): its profile id, or absent. none without either
+static inline const char *board_codec_id(void)
+{
+	if (RFOUNDRY_PACKET_MODEM && board.vocoder == NULL && board.modem_codec != NULL) {
+		const char *id = board.modem_codec();
+		return id != NULL ? id : "absent";
+	}
+	return hal_vocoder_id(board.vocoder);
+}
 
 // The entries of board.bands in force now: the receive-only extension counts only while it is on
 static inline uint8_t board_band_count(void)
